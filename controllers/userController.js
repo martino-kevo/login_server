@@ -1,7 +1,18 @@
 import User from "../models/User.js";
+import UserVerification from "../models/UserVerification.js";
 import bcrypt from "bcrypt";
+import nodemailer from "nodemailer";
+import { v4 as uuidv4 } from "uuid";
+import transporter from "../config/nodemailerTrans.js";
 
 // Any status code that is not 200, 201 or 204 means failed
+
+// Testing email sending
+transporter.verify((error, success) => {
+  if (error) console.log(error);
+  console.log("Ready for messages");
+  console.log(success);
+});
 
 export const signup = async (req, res) => {
   let { name, email, password, dateOfBirth } = req.body; // Destructure the request body to get user details
@@ -46,10 +57,8 @@ export const signup = async (req, res) => {
         password: hashedPassword,
         dateOfBirth,
       });
-      return res.status(201).json({
-        message: "Signup successful",
-        data: user,
-      });
+      // Handle email verification
+      sendVerificationEmail(user, res);
     } catch (error) {
       console.error(error);
       return res.status(500).json({
@@ -58,6 +67,90 @@ export const signup = async (req, res) => {
     }
   }
 };
+
+// Send verification email to the user
+async function sendVerificationEmail({ _id, email }, res) {
+  // URL to be used in the email
+  const currentUrl = "http://localhost:8500/";
+
+  const uniqueString = uuidv4() + _id; // Generate a unique string for email verification
+
+  // Set up email options
+  const mailOptions = {
+    from: process.env.AUTH_EMAIL,
+    to: email,
+    subject: "Verify your email",
+    html: `<p>Verify your email address to complete the signup and login into your account.</p><p>This link <b>expires in 6 hours</b>.</p><p>Press <a href=${
+      currentUrl + "api/user/verify/" + _id + "/" + uniqueString
+    }>here</a> to proceed.</p>`,
+  };
+
+  try {
+    // Hash the unique string
+    const hashedUniqueString = await bcrypt.hash(uniqueString, 10);
+
+    // Create a new UserVerification document in the database
+    const newVerification = await UserVerification.create({
+      userId: _id,
+      uniqueString: hashedUniqueString,
+      expiresAt: Date.now() + 21600000, // 6 hours in milliseconds
+    });
+
+    // Send the verification email
+    await transporter.sendMail(mailOptions);
+    return res.status(201).json({
+      message: "Verification email sent",
+    });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({
+      message: `An error occurred while sending verification email: ${error.message}`,
+    });
+  }
+}
+
+export const verifyEmail = async (req, res) => {
+  let { userId, uniqueString } = req.params; // Destructure the request parameters to get userId and uniqueString
+
+  // Check if there's a UserVerification document for the given userId
+  try {
+    const verificationRecord = await UserVerification.findOne({ userId }).exec();
+    if (!verificationRecord) {
+      return res.status(404).json({ message: "Verification record does not exist or has been verified. Please sign up or log in." });
+    }
+
+    // Check if the verification record has expired
+    if (verificationRecord.expiresAt < Date.now()) {
+      // Delete the expired verification record and the associated user account
+      await UserVerification.deleteOne({ userId }).exec(); 
+      await User.deleteOne({ _id: userId }).exec();
+
+      let message = "Verification link has expired. Please request a new one or sign up again.";
+
+      res.redirect(`api/user/verified/error=true&message=${encodeURIComponent(message)}`);
+    }
+
+    // Compare the unique string from the request with the hashed unique string in the database
+    const isMatch = await bcrypt.compare(uniqueString, verificationRecord.uniqueString);
+    if (!isMatch) {
+      return res.status(400).json({ message: "Invalid verification link." });
+    }
+
+    // Update the user's email verification status
+    await User.updateOne({ _id: userId }, { verified: true }).exec();
+    // Delete the verification record
+    await UserVerification.deleteOne({ userId }).exec();
+
+    let message = "Email verified successfully. You can now log in.";
+
+    res.redirect(`api/user/verified/error=false&message=${encodeURIComponent(message)}`); // Redirect to the verified page after successful verification
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({
+      message: `An error occurred while verifying email: ${error.message}`,
+    });
+  }
+}
 
 export const signin = async (req, res) => {
   let { email, password } = req.body; // Destructure the request body to get email and password

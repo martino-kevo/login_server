@@ -13,6 +13,7 @@ const UserSchema = new mongoose.Schema({
     password: {
         type: String,
         required: true,
+        select: false, // Exclude the password field from query results by default
     },
     dateOfBirth: {
         type: Date,

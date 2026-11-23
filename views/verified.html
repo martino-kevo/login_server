@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Email Verified</title>
+
+    <script>
+        const urlParams = new URLSearchParams(window.location.search);
+        const error = urlParams.get('error');
+        const message = urlParams.get('message');
+
+        const bodyContent = !error ? `<div style="background-color: #d4edda; color: #155724; padding: 20px; border-radius: 5px; text-align: center;">
+            <h2>${message}</h2>
+            <p>You can now log in to your account.</p></div>` : `<div style="background-color: #f8d7da; color: #721c24; padding: 20px; border-radius: 5px; text-align: center;">
+            <p>${message}</p></div>`;
+    </script>
+</head>
+<body>
+    <div id="message-container"></div>
+
+    <script>
+        document.getElementById('message-container').textContent = bodyContent;
+    </script>
+</body>
+</html>
