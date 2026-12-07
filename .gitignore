@@ -1,2 +1,7 @@
 node_modules/
-.env
+
+# Ignore all .env files containing real secrets
+.env*
+
+# Except for the example template, which is safe to commit
+!.env.example
